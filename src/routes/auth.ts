@@ -6,8 +6,38 @@ const googleAuthSchema = z.object({
   idToken: z.string().min(1, "idToken is required"),
 });
 
+const devLoginSchema = z.object({
+  email: z.string().email("Invalid email"),
+});
+
+// Habilitado só fora de produção (atalho p/ desenvolvimento enquanto o Google OAuth
+// não está configurado). Em produção fica desligado.
+const devLoginEnabled =
+  process.env.NODE_ENV !== "production" &&
+  process.env.ENABLE_DEV_LOGIN !== "false";
+
 export async function registerAuthRoutes(app: FastifyInstance) {
   const authService = AuthService.resolve();
+
+  if (devLoginEnabled) {
+    app.post("/auth/dev-login", async (request, reply) => {
+      const { email } = devLoginSchema.parse(request.body);
+      const user = await authService.findOrCreateByEmail(email);
+      const token = app.jwt.sign(
+        { id: user.id, email: user.email },
+        { expiresIn: "7d" },
+      );
+      return reply.send({
+        token,
+        user: {
+          id: user.id,
+          name: user.name,
+          email: user.email,
+          avatar: user.avatar,
+        },
+      });
+    });
+  }
 
   app.post("/auth/google", async (request, reply) => {
     const { idToken } = googleAuthSchema.parse(request.body);

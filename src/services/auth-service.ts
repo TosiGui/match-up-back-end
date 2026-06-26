@@ -45,7 +45,7 @@ export class AuthService {
     return {
       googleId: raw.sub,
       email: raw.email,
-      name: raw.name ?? raw.email.split("@")[0],
+      name: raw.name ?? raw.email.split("@")[0] ?? raw.email,
       avatar: raw.picture ?? null,
     };
   }
@@ -88,6 +88,21 @@ export class AuthService {
         email: googleUser.email,
         googleId: googleUser.googleId,
         avatar: googleUser.avatar ?? null,
+      },
+    });
+  }
+
+  // Atalho de desenvolvimento: entra como um usuário existente (por email) ou cria um
+  // novo. Não usa Google. Só é chamado pela rota /auth/dev-login (desligada em produção).
+  async findOrCreateByEmail(email: string) {
+    const existing = await this.prisma.user.findFirst({ where: { email } });
+    if (existing) {
+      return existing;
+    }
+    return this.prisma.user.create({
+      data: {
+        name: email.split("@")[0] ?? email,
+        email,
       },
     });
   }

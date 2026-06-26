@@ -7,17 +7,18 @@ import {
 import type { JoinMatchData, UpdateParticipantStatusData } from "../services/match-participant-service";
 import { ParticipantStatus } from "../../generated/prisma/client";
 
+const participantStatusSchema = z.enum(
+  ["CONFIRMED", "WAITING", "LEFT", "NO_SHOW"],
+  { message: "Status must be CONFIRMED, WAITING, LEFT, or NO_SHOW" },
+);
+
 const joinMatchSchema = z.object({
   userId: z.string().uuid("Invalid user id"),
-  status: z.enum(["pending", "confirmed", "declined"], {
-    message: "Status must be pending, confirmed, or declined",
-  }),
+  status: participantStatusSchema.optional().default("WAITING"),
 });
 
 const updateStatusSchema = z.object({
-  status: z.enum(["pending", "confirmed", "declined"], {
-    message: "Status must be pending, confirmed, or declined",
-  }),
+  status: participantStatusSchema,
 });
 
 const matchIdParamSchema = z.object({
@@ -49,7 +50,7 @@ export async function registerMatchParticipantRoutes(
     const joinData: JoinMatchData = {
       matchId,
       userId: data.userId,
-      status: data.status.toUpperCase() as ParticipantStatus,
+      status: data.status as ParticipantStatus,
     };
 
     try {
@@ -85,7 +86,7 @@ export async function registerMatchParticipantRoutes(
     const data = updateStatusSchema.parse(request.body);
 
     const updateData: UpdateParticipantStatusData = {
-      status: data.status.toUpperCase() as ParticipantStatus,
+      status: data.status as ParticipantStatus,
     };
 
     try {
@@ -102,13 +103,24 @@ export async function registerMatchParticipantRoutes(
     }
   });
 
+  const leaveQuerySchema = z.object({
+    reason: z.string().optional(),
+  });
+
   app.delete("/matches/:matchId/participants/:userId", async (request, reply) => {
     const { matchId } = matchIdParamSchema.parse(request.params);
     const { userId } = userIdParamSchema.parse(request.params);
+    const { reason } = leaveQuerySchema.parse(request.query);
 
     const removed = await controller.leaveMatch(matchId, userId);
     if (!removed) {
       return reply.code(404).send({ message: "Participant not found" });
+    }
+    if (reason) {
+      request.log.info(
+        { matchId, userId, reason },
+        "Participant removed with reason",
+      );
     }
     return reply.code(204).send();
   });

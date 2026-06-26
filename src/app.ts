@@ -8,8 +8,21 @@ import { registerAuthRoutes } from "./routes/auth.js";
 export const createApp = (): FastifyInstance => {
   const app = Fastify();
 
+  const isProd = process.env.NODE_ENV === "production";
+  const localhostOrigin = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
+
   app.register(cors, {
-    origin: process.env.FRONTEND_URL || "http://localhost:5173",
+    // Em produção: apenas o FRONTEND_URL. Em desenvolvimento: qualquer localhost
+    // (independe da porta que o Vite escolher) + ferramentas sem Origin (curl).
+    origin: isProd
+      ? process.env.FRONTEND_URL || "http://localhost:5173"
+      : (origin, cb) => {
+          if (!origin || localhostOrigin.test(origin)) {
+            cb(null, true);
+          } else {
+            cb(null, false);
+          }
+        },
     credentials: true,
   });
 
