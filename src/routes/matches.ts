@@ -7,13 +7,14 @@ import {
 import type { CreateMatchData, UpdateMatchData, MatchFilters } from "../services/match-service";
 import { serializeMatch, serializeMatches } from "../serializers/match-serializer";
 import type { Sport, MatchStatus } from "../../generated/prisma/client";
+import { authOnly, authUser, forbidden, isAdmin } from "../auth/guards";
 
+// `organizerId` NÃO entra no body: quem cria a partida é sempre o usuário do token.
 const createMatchSchema = z.object({
   sport: z.string().min(1, "Sport is required"),
   dateTime: z.string().datetime("Invalid datetime format"),
   location: z.string().min(1, "Location is required"),
   maxPlayers: z.number().int().min(1, "Max players must be at least 1"),
-  organizerId: z.string().uuid("Invalid organizer id"),
   cityId: z.string().uuid("Invalid city id"),
   courtId: z.string().uuid("Invalid court id").optional(),
   isPrivate: z.boolean().optional(),
@@ -52,14 +53,29 @@ export async function registerMatchRoutes(
 ) {
   const controller = deps?.controller ?? MatchController.resolve();
 
-  app.post("/matches", async (request, reply) => {
+  /** Só o organizador da partida (ou um admin) pode alterá-la. */
+  async function assertCanManage(
+    request: Parameters<typeof authUser>[0],
+    matchId: string,
+  ): Promise<{ ok: true } | { ok: false; status: 403 | 404 }> {
+    const match = await controller.getMatchById(matchId);
+    if (!match) {
+      return { ok: false, status: 404 };
+    }
+    if (match.organizerId !== authUser(request).id && !isAdmin(request)) {
+      return { ok: false, status: 403 };
+    }
+    return { ok: true };
+  }
+
+  app.post("/matches", { preHandler: authOnly }, async (request, reply) => {
     const data = createMatchSchema.parse(request.body);
     const matchData: CreateMatchData = {
       sport: data.sport as any,
       dateTime: new Date(data.dateTime),
       location: data.location,
       maxPlayers: data.maxPlayers,
-      organizerId: data.organizerId,
+      organizerId: authUser(request).id,
       cityId: data.cityId,
       courtId: data.courtId,
       isPrivate: data.isPrivate,
@@ -81,7 +97,7 @@ export async function registerMatchRoutes(
     }
   });
 
-  app.get("/matches", async (request, reply) => {
+  app.get("/matches", { preHandler: authOnly }, async (request, reply) => {
     const query = matchQuerySchema.parse(request.query);
     const filters: MatchFilters = {};
 
@@ -96,7 +112,7 @@ export async function registerMatchRoutes(
     return reply.send(serializeMatches(matches as any));
   });
 
-  app.get("/matches/:id", async (request, reply) => {
+  app.get("/matches/:id", { preHandler: authOnly }, async (request, reply) => {
     const { id } = idParamSchema.parse(request.params);
     const match = await controller.getMatchById(id);
     if (!match) {
@@ -105,9 +121,16 @@ export async function registerMatchRoutes(
     return reply.send(serializeMatch(match as any));
   });
 
-  app.patch("/matches/:id", async (request, reply) => {
+  app.patch("/matches/:id", { preHandler: authOnly }, async (request, reply) => {
     const { id } = idParamSchema.parse(request.params);
     const data = updateMatchSchema.parse(request.body);
+
+    const permission = await assertCanManage(request, id);
+    if (!permission.ok) {
+      return permission.status === 404
+        ? reply.code(404).send({ message: "Match not found" })
+        : forbidden(reply, "Only the organizer can update this match");
+    }
 
     const updateData: UpdateMatchData = {};
     if (data.sport !== undefined) {
@@ -137,8 +160,16 @@ export async function registerMatchRoutes(
     return reply.send(full ? serializeMatch(full as any) : updated);
   });
 
-  app.delete("/matches/:id", async (request, reply) => {
+  app.delete("/matches/:id", { preHandler: authOnly }, async (request, reply) => {
     const { id } = idParamSchema.parse(request.params);
+
+    const permission = await assertCanManage(request, id);
+    if (!permission.ok) {
+      return permission.status === 404
+        ? reply.code(404).send({ message: "Match not found" })
+        : forbidden(reply, "Only the organizer can delete this match");
+    }
+
     const deleted = await controller.deleteMatch(id);
     if (!deleted) {
       return reply.code(404).send({ message: "Match not found" });

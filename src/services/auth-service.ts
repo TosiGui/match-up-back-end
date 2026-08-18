@@ -16,9 +16,21 @@ export class AuthService {
     return new AuthService(prisma);
   }
 
+  async getUserById(id: string) {
+    return this.prisma.user.findUnique({ where: { id } });
+  }
+
   async verifyGoogleToken(idToken: string): Promise<GoogleUserPayload> {
+    const clientId = process.env.GOOGLE_CLIENT_ID;
+
+    // Sem client id não há como conferir o `aud`, ou seja: qualquer idToken emitido
+    // para qualquer app Google seria aceito. Tolerável em dev, nunca em produção.
+    if (!clientId && process.env.NODE_ENV === "production") {
+      throw new Error("GOOGLE_CLIENT_ID is required in production");
+    }
+
     const response = await fetch(
-      `https://oauth2.googleapis.com/tokeninfo?id_token=${idToken}`
+      `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`
     );
 
     if (!response.ok) {
@@ -33,7 +45,6 @@ export class AuthService {
       aud?: string;
     };
 
-    const clientId = process.env.GOOGLE_CLIENT_ID;
     if (clientId && raw.aud !== clientId) {
       throw new Error("Token audience mismatch");
     }

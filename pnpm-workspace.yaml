@@ -1,0 +1,13 @@
+# Sem isto o pnpm 10+ bloqueia os postinstall destes pacotes e o `pnpm exec` passa a
+# falhar com ERR_PNPM_IGNORED_BUILDS — o Prisma não baixa os engines e o build quebra.
+# `allowBuilds` é a chave do pnpm 11; `onlyBuiltDependencies` é a do pnpm 10. Manter as
+# duas faz o repo instalar igual nas duas versões.
+allowBuilds:
+  '@prisma/engines': true
+  esbuild: true
+  prisma: true
+
+onlyBuiltDependencies:
+  - '@prisma/engines'
+  - esbuild
+  - prisma

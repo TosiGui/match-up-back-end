@@ -1,7 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import type { FastifyInstance } from "fastify";
-import Fastify from "fastify";
-import { ZodError } from "zod";
+import { adminHeaders, buildTestApp, userHeaders } from "./helpers/auth";
 import { registerUserReputationRoutes } from "../src/routes/user-reputations";
 import type { UserReputationControllerContract } from "../src/controllers/user-reputation-controller";
 import type { UserReputation } from "../generated/prisma/client";
@@ -29,17 +28,6 @@ describe("UserReputation Routes", () => {
   };
 
   beforeEach(async () => {
-    app = Fastify();
-    app.setErrorHandler((error, _request, reply) => {
-      if (error instanceof ZodError) {
-        return reply.code(400).send({
-          message: "Validation error",
-          issues: error.issues,
-        });
-      }
-      return reply.code(500).send({ message: "Internal server error" });
-    });
-
     mockController = {
       createUserReputation: vi.fn(),
       listUserReputations: vi.fn(),
@@ -49,7 +37,9 @@ describe("UserReputation Routes", () => {
       deleteUserReputation: vi.fn(),
     };
 
-    await registerUserReputationRoutes(app, { controller: mockController });
+    app = await buildTestApp((instance) =>
+      registerUserReputationRoutes(instance, { controller: mockController }),
+    );
   });
 
   describe("POST /user-reputations", () => {
@@ -58,6 +48,7 @@ describe("UserReputation Routes", () => {
 
       const response = await app.inject({
         method: "POST",
+        headers: adminHeaders(app),
         url: "/user-reputations",
         payload: {
           userId: USER_ID,
@@ -81,6 +72,7 @@ describe("UserReputation Routes", () => {
 
       const response = await app.inject({
         method: "POST",
+        headers: adminHeaders(app),
         url: "/user-reputations",
         payload: {
           userId: "99999999-9999-4999-8999-999999999999",
@@ -97,6 +89,7 @@ describe("UserReputation Routes", () => {
 
       const response = await app.inject({
         method: "POST",
+        headers: adminHeaders(app),
         url: "/user-reputations",
         payload: {
           userId: USER_ID,
@@ -114,6 +107,7 @@ describe("UserReputation Routes", () => {
 
       const response = await app.inject({
         method: "GET",
+        headers: adminHeaders(app),
         url: "/user-reputations",
       });
 
@@ -130,6 +124,7 @@ describe("UserReputation Routes", () => {
 
       const response = await app.inject({
         method: "GET",
+        headers: adminHeaders(app),
         url: `/user-reputations/${REPUTATION_ID}`,
       });
 
@@ -143,6 +138,7 @@ describe("UserReputation Routes", () => {
 
       const response = await app.inject({
         method: "GET",
+        headers: adminHeaders(app),
         url: `/user-reputations/${REPUTATION_ID}`,
       });
 
@@ -156,6 +152,7 @@ describe("UserReputation Routes", () => {
 
       const response = await app.inject({
         method: "GET",
+        headers: adminHeaders(app),
         url: `/user-reputations/user/${USER_ID}`,
       });
 
@@ -169,6 +166,7 @@ describe("UserReputation Routes", () => {
 
       const response = await app.inject({
         method: "GET",
+        headers: adminHeaders(app),
         url: `/user-reputations/user/${USER_ID}`,
       });
 
@@ -183,6 +181,7 @@ describe("UserReputation Routes", () => {
 
       const response = await app.inject({
         method: "PATCH",
+        headers: adminHeaders(app),
         url: `/user-reputations/${REPUTATION_ID}`,
         payload: {
           noShows: 3,
@@ -199,6 +198,7 @@ describe("UserReputation Routes", () => {
 
       const response = await app.inject({
         method: "PATCH",
+        headers: adminHeaders(app),
         url: `/user-reputations/${REPUTATION_ID}`,
         payload: {
           noShows: 3,
@@ -215,6 +215,7 @@ describe("UserReputation Routes", () => {
 
       const response = await app.inject({
         method: "DELETE",
+        headers: adminHeaders(app),
         url: `/user-reputations/${REPUTATION_ID}`,
       });
 
@@ -226,10 +227,34 @@ describe("UserReputation Routes", () => {
 
       const response = await app.inject({
         method: "DELETE",
+        headers: adminHeaders(app),
         url: `/user-reputations/${REPUTATION_ID}`,
       });
 
       expect(response.statusCode).toBe(404);
+    });
+  });
+
+  describe("autenticação e autorização", () => {
+    it("exige token nas leituras", async () => {
+      const response = await app.inject({ method: "GET", url: "/user-reputations" });
+      expect(response.statusCode).toBe(401);
+    });
+
+    it("barra escrita de usuário comum", async () => {
+      for (const [method, url, body] of [
+        ["POST", "/user-reputations", { userId: "11111111-1111-4111-8111-111111111111" }],
+        ["PATCH", `/user-reputations/${REPUTATION_ID}`, { noShows: 99 }],
+        ["DELETE", `/user-reputations/${REPUTATION_ID}`, undefined],
+      ] as const) {
+        const response = await app.inject({
+          method,
+          headers: userHeaders(app),
+          url,
+          ...(body ? { payload: body } : {}),
+        });
+        expect(response.statusCode, `${method} ${url}`).toBe(403);
+      }
     });
   });
 });

@@ -1,7 +1,11 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import type { FastifyInstance } from "fastify";
-import Fastify from "fastify";
-import { ZodError } from "zod";
+import {
+  adminHeaders,
+  buildTestApp,
+  TEST_USER_ID,
+  userHeaders,
+} from "./helpers/auth";
 import { registerPaymentRoutes } from "../src/routes/payments";
 import type { PaymentControllerContract } from "../src/controllers/payment-controller";
 import type { Payment } from "../generated/prisma/client";
@@ -45,17 +49,6 @@ describe("Payment Routes", () => {
   };
 
   beforeEach(async () => {
-    app = Fastify();
-    app.setErrorHandler((error, _request, reply) => {
-      if (error instanceof ZodError) {
-        return reply.code(400).send({
-          message: "Validation error",
-          issues: error.issues,
-        });
-      }
-      return reply.code(500).send({ message: "Internal server error" });
-    });
-
     mockController = {
       createPayment: vi.fn(),
       listPayments: vi.fn(),
@@ -64,7 +57,9 @@ describe("Payment Routes", () => {
       deletePayment: vi.fn(),
     };
 
-    await registerPaymentRoutes(app, { controller: mockController });
+    app = await buildTestApp((instance) =>
+      registerPaymentRoutes(instance, { controller: mockController }),
+    );
   });
 
   describe("POST /payments", () => {
@@ -73,6 +68,7 @@ describe("Payment Routes", () => {
 
       const response = await app.inject({
         method: "POST",
+        headers: adminHeaders(app),
         url: "/payments",
         payload: {
           matchId: MATCH_ID,
@@ -97,6 +93,7 @@ describe("Payment Routes", () => {
 
       const response = await app.inject({
         method: "POST",
+        headers: adminHeaders(app),
         url: "/payments",
         payload: {
           matchId: "99999999-9999-4999-8999-999999999999",
@@ -115,6 +112,7 @@ describe("Payment Routes", () => {
 
       const response = await app.inject({
         method: "POST",
+        headers: adminHeaders(app),
         url: "/payments",
         payload: {
           matchId: MATCH_ID,
@@ -134,6 +132,7 @@ describe("Payment Routes", () => {
 
       const response = await app.inject({
         method: "GET",
+        headers: adminHeaders(app),
         url: "/payments",
       });
 
@@ -149,6 +148,7 @@ describe("Payment Routes", () => {
 
       const response = await app.inject({
         method: "GET",
+        headers: adminHeaders(app),
         url: `/payments?matchId=${MATCH_ID}`,
       });
 
@@ -162,6 +162,7 @@ describe("Payment Routes", () => {
 
       const response = await app.inject({
         method: "GET",
+        headers: adminHeaders(app),
         url: `/payments?userId=${USER_ID}`,
       });
 
@@ -175,6 +176,7 @@ describe("Payment Routes", () => {
 
       const response = await app.inject({
         method: "GET",
+        headers: adminHeaders(app),
         url: "/payments?status=PAID",
       });
 
@@ -189,6 +191,7 @@ describe("Payment Routes", () => {
 
       const response = await app.inject({
         method: "GET",
+        headers: adminHeaders(app),
         url: `/payments/${PAYMENT_ID}`,
       });
 
@@ -202,6 +205,7 @@ describe("Payment Routes", () => {
 
       const response = await app.inject({
         method: "GET",
+        headers: adminHeaders(app),
         url: `/payments/${PAYMENT_ID}`,
       });
 
@@ -216,6 +220,7 @@ describe("Payment Routes", () => {
 
       const response = await app.inject({
         method: "PATCH",
+        headers: adminHeaders(app),
         url: `/payments/${PAYMENT_ID}`,
         payload: {
           status: "REFUNDED",
@@ -232,6 +237,7 @@ describe("Payment Routes", () => {
 
       const response = await app.inject({
         method: "PATCH",
+        headers: adminHeaders(app),
         url: `/payments/${PAYMENT_ID}`,
         payload: {
           status: "REFUNDED",
@@ -248,6 +254,7 @@ describe("Payment Routes", () => {
 
       const response = await app.inject({
         method: "DELETE",
+        headers: adminHeaders(app),
         url: `/payments/${PAYMENT_ID}`,
       });
 
@@ -259,10 +266,86 @@ describe("Payment Routes", () => {
 
       const response = await app.inject({
         method: "DELETE",
+        headers: adminHeaders(app),
         url: `/payments/${PAYMENT_ID}`,
       });
 
       expect(response.statusCode).toBe(404);
+    });
+  });
+
+  describe("autenticação e autorização", () => {
+    it("exige token", async () => {
+      const response = await app.inject({ method: "GET", url: "/payments" });
+      expect(response.statusCode).toBe(401);
+    });
+
+    it("cria o pagamento em nome do token e sempre como PENDING", async () => {
+      vi.mocked(mockController.createPayment).mockResolvedValue(mockPayment);
+
+      const response = await app.inject({
+        method: "POST",
+        headers: userHeaders(app),
+        url: "/payments",
+        payload: {
+          matchId: MATCH_ID,
+          amount: 50,
+          userId: USER_ID, // tentativa de pagar em nome de outro
+          status: "PAID", // tentativa de já nascer pago
+        },
+      });
+
+      expect(response.statusCode).toBe(201);
+      expect(mockController.createPayment).toHaveBeenCalledWith({
+        matchId: MATCH_ID,
+        amount: 50,
+        userId: TEST_USER_ID,
+      });
+    });
+
+    it("usuário comum só lista os próprios pagamentos", async () => {
+      vi.mocked(mockController.listPayments).mockResolvedValue([]);
+
+      await app.inject({
+        method: "GET",
+        headers: userHeaders(app),
+        url: `/payments?userId=${USER_ID}`,
+      });
+
+      expect(mockController.listPayments).toHaveBeenCalledWith(
+        undefined,
+        TEST_USER_ID,
+        undefined,
+      );
+    });
+
+    it("esconde pagamento de terceiro", async () => {
+      vi.mocked(mockController.getPaymentById).mockResolvedValue(mockPayment);
+
+      const response = await app.inject({
+        method: "GET",
+        headers: userHeaders(app),
+        url: `/payments/${PAYMENT_ID}`,
+      });
+
+      expect(response.statusCode).toBe(403);
+    });
+
+    it("só admin muda ou apaga pagamento", async () => {
+      for (const [method, body] of [
+        ["PATCH", { status: "PAID" }],
+        ["DELETE", undefined],
+      ] as const) {
+        const response = await app.inject({
+          method,
+          headers: userHeaders(app),
+          url: `/payments/${PAYMENT_ID}`,
+          ...(body ? { payload: body } : {}),
+        });
+        expect(response.statusCode, method).toBe(403);
+      }
+      expect(mockController.updatePayment).not.toHaveBeenCalled();
+      expect(mockController.deletePayment).not.toHaveBeenCalled();
     });
   });
 });

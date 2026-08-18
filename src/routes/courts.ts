@@ -1,5 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
+import { adminOnly, authOnly } from "../auth/guards";
 import {
   CourtController,
   type CourtControllerContract,
@@ -37,7 +38,7 @@ export async function registerCourtRoutes(
 ) {
   const controller = deps?.controller ?? CourtController.resolve();
 
-  app.post("/courts", async (request, reply) => {
+  app.post("/courts", { preHandler: adminOnly }, async (request, reply) => {
     const data = createCourtSchema.parse(request.body) as CreateCourtData;
 
     try {
@@ -51,13 +52,13 @@ export async function registerCourtRoutes(
     }
   });
 
-  app.get("/courts", async (request, reply) => {
+  app.get("/courts", { preHandler: authOnly }, async (request, reply) => {
     const query = courtQuerySchema.parse(request.query);
     const courts = await controller.listCourts(query.clubId);
     return reply.send(courts);
   });
 
-  app.get("/courts/:id", async (request, reply) => {
+  app.get("/courts/:id", { preHandler: authOnly }, async (request, reply) => {
     const { id } = idParamSchema.parse(request.params);
     const court = await controller.getCourtById(id);
     if (!court) {
@@ -66,7 +67,7 @@ export async function registerCourtRoutes(
     return reply.send(court);
   });
 
-  app.patch("/courts/:id", async (request, reply) => {
+  app.patch("/courts/:id", { preHandler: adminOnly }, async (request, reply) => {
     const { id } = idParamSchema.parse(request.params);
     const data = updateCourtSchema.parse(request.body) as UpdateCourtData;
 
@@ -77,7 +78,7 @@ export async function registerCourtRoutes(
     return reply.send(court);
   });
 
-  app.delete("/courts/:id", async (request, reply) => {
+  app.delete("/courts/:id", { preHandler: adminOnly }, async (request, reply) => {
     const { id } = idParamSchema.parse(request.params);
     const deleted = await controller.deleteCourt(id);
     if (!deleted) {

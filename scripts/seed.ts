@@ -35,9 +35,15 @@ async function main() {
     createdCities.push(city as any);
   }
 
-  // Users
+  // Users. Alice entra como ADMIN para que exista alguém capaz de bater nas rotas
+  // administrativas (cidades, clubes, quadras, pagamentos) sem mexer no banco na mão.
   const sampleUsers = [
-    { name: "Alice Silva", email: "alice@example.com", phone: "+5511999000001" },
+    {
+      name: "Alice Silva",
+      email: "alice@example.com",
+      phone: "+5511999000001",
+      role: "ADMIN" as const,
+    },
     { name: "Bruno Costa", email: "bruno@example.com", phone: "+5511999000002" },
     { name: "Carla Souza", email: "carla@example.com", phone: "+5511999000003" },
     { name: "Diego Lima", email: "diego@example.com", phone: "+5511999000004" },
@@ -49,6 +55,9 @@ async function main() {
     let user = await prisma.user.findUnique({ where: { email: u.email } });
     if (!user) {
       user = await prisma.user.create({ data: u });
+    } else if ("role" in u && user.role !== u.role) {
+      // banco já semeado antes do papel existir
+      user = await prisma.user.update({ where: { id: user.id }, data: { role: u.role } });
     }
     createdUsers.push(user as any);
   }

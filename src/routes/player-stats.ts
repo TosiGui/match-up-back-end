@@ -1,5 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
+import { adminOnly, authOnly } from "../auth/guards";
 import {
   PlayerStatsController,
   type PlayerStatsControllerContract,
@@ -43,7 +44,7 @@ export async function registerPlayerStatsRoutes(
 ) {
   const controller = deps?.controller ?? PlayerStatsController.resolve();
 
-  app.post("/player-stats", async (request, reply) => {
+  app.post("/player-stats", { preHandler: adminOnly }, async (request, reply) => {
     const data = createPlayerStatsSchema.parse(request.body) as CreatePlayerStatsData;
 
     try {
@@ -57,13 +58,13 @@ export async function registerPlayerStatsRoutes(
     }
   });
 
-  app.get("/player-stats", async (request, reply) => {
+  app.get("/player-stats", { preHandler: authOnly }, async (request, reply) => {
     const query = playerStatsQuerySchema.parse(request.query);
     const stats = await controller.listPlayerStats(query.userId, query.sport);
     return reply.send(stats);
   });
 
-  app.get("/player-stats/:id", async (request, reply) => {
+  app.get("/player-stats/:id", { preHandler: authOnly }, async (request, reply) => {
     const { id } = idParamSchema.parse(request.params);
     const stats = await controller.getPlayerStatsById(id);
     if (!stats) {
@@ -72,7 +73,7 @@ export async function registerPlayerStatsRoutes(
     return reply.send(stats);
   });
 
-  app.patch("/player-stats/:id", async (request, reply) => {
+  app.patch("/player-stats/:id", { preHandler: adminOnly }, async (request, reply) => {
     const { id } = idParamSchema.parse(request.params);
     const data = updatePlayerStatsSchema.parse(request.body) as UpdatePlayerStatsData;
 
@@ -83,7 +84,7 @@ export async function registerPlayerStatsRoutes(
     return reply.send(stats);
   });
 
-  app.delete("/player-stats/:id", async (request, reply) => {
+  app.delete("/player-stats/:id", { preHandler: adminOnly }, async (request, reply) => {
     const { id } = idParamSchema.parse(request.params);
     const deleted = await controller.deletePlayerStats(id);
     if (!deleted) {

@@ -1,7 +1,9 @@
-pnpm-lock.yaml
-pnpm-workspace.yaml
-package-lock.json
 node_modules
 dist
 .env
 /generated/prisma
+
+# Lockfiles de outros gerenciadores — o oficial aqui é o pnpm-lock.yaml (versionado).
+package-lock.json
+yarn.lock
+bun.lockb

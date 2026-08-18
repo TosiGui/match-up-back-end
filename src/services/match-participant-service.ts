@@ -72,6 +72,30 @@ export class MatchParticipantService {
     return this.prisma.matchParticipant.create({ data: payload });
   }
 
+  /**
+   * Participante + o `organizerId` da partida a que ele pertence. Usado pelas rotas
+   * para decidir quem pode mexer no status (o próprio participante ou o organizador).
+   */
+  async getParticipantById(id: string) {
+    return this.prisma.matchParticipant.findUnique({
+      where: { id },
+      include: {
+        match: {
+          select: { id: true, organizerId: true },
+        },
+      },
+    });
+  }
+
+  /** `null` quando a partida não existe. */
+  async getMatchOrganizerId(matchId: string) {
+    const match = await this.prisma.match.findUnique({
+      where: { id: matchId },
+      select: { organizerId: true },
+    });
+    return match?.organizerId ?? null;
+  }
+
   async listParticipantsByMatch(matchId: string) {
     return this.prisma.matchParticipant.findMany({
       where: { matchId },

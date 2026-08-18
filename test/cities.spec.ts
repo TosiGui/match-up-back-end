@@ -1,7 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import type { FastifyInstance } from "fastify";
-import Fastify from "fastify";
-import { ZodError } from "zod";
+import { adminHeaders, buildTestApp, userHeaders } from "./helpers/auth";
 import { registerCityRoutes } from "../src/routes/cities";
 import type { CityControllerContract } from "../src/controllers/city-controller";
 import type { City } from "../generated/prisma/client";
@@ -21,18 +20,6 @@ describe("City Routes", () => {
   };
 
   beforeEach(async () => {
-    app = Fastify();
-    app.setErrorHandler((error, _request, reply) => {
-      if (error instanceof ZodError) {
-        return reply.code(400).send({
-          message: "Validation error",
-          issues: error.issues,
-        });
-      }
-      console.error("Test server error", error);
-      return reply.code(500).send({ message: "Internal server error" });
-    });
-
     mockController = {
       createCity: vi.fn(),
       listCities: vi.fn(),
@@ -41,7 +28,9 @@ describe("City Routes", () => {
       deleteCity: vi.fn(),
     };
 
-    await registerCityRoutes(app, { controller: mockController });
+    app = await buildTestApp((instance) =>
+      registerCityRoutes(instance, { controller: mockController }),
+    );
   });
 
   describe("POST /cities", () => {
@@ -50,6 +39,7 @@ describe("City Routes", () => {
 
       const response = await app.inject({
         method: "POST",
+        headers: adminHeaders(app),
         url: "/cities",
         payload: {
           name: "São Paulo",
@@ -71,6 +61,7 @@ describe("City Routes", () => {
     it("should return 400 for invalid data", async () => {
       const response = await app.inject({
         method: "POST",
+        headers: adminHeaders(app),
         url: "/cities",
         payload: {
           name: "",
@@ -89,6 +80,7 @@ describe("City Routes", () => {
 
       const response = await app.inject({
         method: "GET",
+        headers: adminHeaders(app),
         url: "/cities",
       });
 
@@ -106,6 +98,7 @@ describe("City Routes", () => {
 
       const response = await app.inject({
         method: "GET",
+        headers: adminHeaders(app),
         url: `/cities/${CITY_ID}`,
       });
 
@@ -121,6 +114,7 @@ describe("City Routes", () => {
 
       const response = await app.inject({
         method: "GET",
+        headers: adminHeaders(app),
         url: `/cities/${CITY_ID}`,
       });
 
@@ -135,6 +129,7 @@ describe("City Routes", () => {
 
       const response = await app.inject({
         method: "PATCH",
+        headers: adminHeaders(app),
         url: `/cities/${CITY_ID}`,
         payload: {
           name: "Rio de Janeiro",
@@ -153,6 +148,7 @@ describe("City Routes", () => {
 
       const response = await app.inject({
         method: "PATCH",
+        headers: adminHeaders(app),
         url: `/cities/${CITY_ID}`,
         payload: {
           name: "Rio de Janeiro",
@@ -169,6 +165,7 @@ describe("City Routes", () => {
 
       const response = await app.inject({
         method: "DELETE",
+        headers: adminHeaders(app),
         url: `/cities/${CITY_ID}`,
       });
 
@@ -180,10 +177,49 @@ describe("City Routes", () => {
 
       const response = await app.inject({
         method: "DELETE",
+        headers: adminHeaders(app),
         url: `/cities/${CITY_ID}`,
       });
 
       expect(response.statusCode).toBe(404);
+    });
+  });
+
+  describe("autenticação e autorização", () => {
+    const payload = { name: "Curitiba", state: "PR" };
+
+    it("exige token nas leituras", async () => {
+      const response = await app.inject({ method: "GET", url: "/cities" });
+      expect(response.statusCode).toBe(401);
+    });
+
+    it("deixa usuário comum ler", async () => {
+      vi.mocked(mockController.listCities).mockResolvedValue([]);
+      const response = await app.inject({
+        method: "GET",
+        headers: userHeaders(app),
+        url: "/cities",
+      });
+      expect(response.statusCode).toBe(200);
+    });
+
+    it("barra escrita de usuário comum", async () => {
+      for (const [method, url, body] of [
+        ["POST", "/cities", payload],
+        ["PATCH", `/cities/${CITY_ID}`, payload],
+        ["DELETE", `/cities/${CITY_ID}`, undefined],
+      ] as const) {
+        const response = await app.inject({
+          method,
+          headers: userHeaders(app),
+          url,
+          ...(body ? { payload: body } : {}),
+        });
+        expect(response.statusCode, `${method} ${url}`).toBe(403);
+      }
+      expect(mockController.createCity).not.toHaveBeenCalled();
+      expect(mockController.updateCity).not.toHaveBeenCalled();
+      expect(mockController.deleteCity).not.toHaveBeenCalled();
     });
   });
 });

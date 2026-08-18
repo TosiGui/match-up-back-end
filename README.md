@@ -9,7 +9,7 @@
 2. Copy `.env_sample` to `.env` and adjust `REDIS_URL` if needed.
 3. Run the sample script to verify the Redis connection:
    ```bash
-   pnpm ts-node index.ts
+   pnpm dev
    ```
    You should see `Redis connected. Last healthcheck: ...` in the console.
 

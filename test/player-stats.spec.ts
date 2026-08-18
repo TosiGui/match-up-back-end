@@ -1,7 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import type { FastifyInstance } from "fastify";
-import Fastify from "fastify";
-import { ZodError } from "zod";
+import { adminHeaders, buildTestApp, userHeaders } from "./helpers/auth";
 import { registerPlayerStatsRoutes } from "../src/routes/player-stats";
 import type { PlayerStatsControllerContract } from "../src/controllers/player-stats-controller";
 import type { PlayerStats } from "../generated/prisma/client";
@@ -31,17 +30,6 @@ describe("PlayerStats Routes", () => {
   };
 
   beforeEach(async () => {
-    app = Fastify();
-    app.setErrorHandler((error, _request, reply) => {
-      if (error instanceof ZodError) {
-        return reply.code(400).send({
-          message: "Validation error",
-          issues: error.issues,
-        });
-      }
-      return reply.code(500).send({ message: "Internal server error" });
-    });
-
     mockController = {
       createPlayerStats: vi.fn(),
       listPlayerStats: vi.fn(),
@@ -50,7 +38,9 @@ describe("PlayerStats Routes", () => {
       deletePlayerStats: vi.fn(),
     };
 
-    await registerPlayerStatsRoutes(app, { controller: mockController });
+    app = await buildTestApp((instance) =>
+      registerPlayerStatsRoutes(instance, { controller: mockController }),
+    );
   });
 
   describe("POST /player-stats", () => {
@@ -59,6 +49,7 @@ describe("PlayerStats Routes", () => {
 
       const response = await app.inject({
         method: "POST",
+        headers: adminHeaders(app),
         url: "/player-stats",
         payload: {
           userId: USER_ID,
@@ -82,6 +73,7 @@ describe("PlayerStats Routes", () => {
 
       const response = await app.inject({
         method: "POST",
+        headers: adminHeaders(app),
         url: "/player-stats",
         payload: {
           userId: "99999999-9999-4999-8999-999999999999",
@@ -100,6 +92,7 @@ describe("PlayerStats Routes", () => {
 
       const response = await app.inject({
         method: "GET",
+        headers: adminHeaders(app),
         url: "/player-stats",
       });
 
@@ -115,6 +108,7 @@ describe("PlayerStats Routes", () => {
 
       const response = await app.inject({
         method: "GET",
+        headers: adminHeaders(app),
         url: `/player-stats?userId=${USER_ID}`,
       });
 
@@ -128,6 +122,7 @@ describe("PlayerStats Routes", () => {
 
       const response = await app.inject({
         method: "GET",
+        headers: adminHeaders(app),
         url: "/player-stats?sport=VOLEI",
       });
 
@@ -142,6 +137,7 @@ describe("PlayerStats Routes", () => {
 
       const response = await app.inject({
         method: "GET",
+        headers: adminHeaders(app),
         url: `/player-stats/${STATS_ID}`,
       });
 
@@ -155,6 +151,7 @@ describe("PlayerStats Routes", () => {
 
       const response = await app.inject({
         method: "GET",
+        headers: adminHeaders(app),
         url: `/player-stats/${STATS_ID}`,
       });
 
@@ -169,6 +166,7 @@ describe("PlayerStats Routes", () => {
 
       const response = await app.inject({
         method: "PATCH",
+        headers: adminHeaders(app),
         url: `/player-stats/${STATS_ID}`,
         payload: {
           wins: 8,
@@ -185,6 +183,7 @@ describe("PlayerStats Routes", () => {
 
       const response = await app.inject({
         method: "PATCH",
+        headers: adminHeaders(app),
         url: `/player-stats/${STATS_ID}`,
         payload: {
           wins: 8,
@@ -201,6 +200,7 @@ describe("PlayerStats Routes", () => {
 
       const response = await app.inject({
         method: "DELETE",
+        headers: adminHeaders(app),
         url: `/player-stats/${STATS_ID}`,
       });
 
@@ -212,10 +212,34 @@ describe("PlayerStats Routes", () => {
 
       const response = await app.inject({
         method: "DELETE",
+        headers: adminHeaders(app),
         url: `/player-stats/${STATS_ID}`,
       });
 
       expect(response.statusCode).toBe(404);
+    });
+  });
+
+  describe("autenticação e autorização", () => {
+    it("exige token nas leituras", async () => {
+      const response = await app.inject({ method: "GET", url: "/player-stats" });
+      expect(response.statusCode).toBe(401);
+    });
+
+    it("barra escrita de usuário comum", async () => {
+      for (const [method, url, body] of [
+        ["POST", "/player-stats", { userId: "11111111-1111-4111-8111-111111111111", sport: "TENNIS" }],
+        ["PATCH", `/player-stats/${STATS_ID}`, { wins: 99 }],
+        ["DELETE", `/player-stats/${STATS_ID}`, undefined],
+      ] as const) {
+        const response = await app.inject({
+          method,
+          headers: userHeaders(app),
+          url,
+          ...(body ? { payload: body } : {}),
+        });
+        expect(response.statusCode, `${method} ${url}`).toBe(403);
+      }
     });
   });
 });

@@ -26,16 +26,13 @@ export const createApp = (): FastifyInstance => {
     credentials: true,
   });
 
-  app.register(fjwt, {
-    secret: process.env.JWT_SECRET || "dev-secret-change-me",
-  });
+  const jwtSecret = process.env.JWT_SECRET;
+  if (isProd && !jwtSecret) {
+    throw new Error("JWT_SECRET is required in production");
+  }
 
-  app.decorate("authenticate", async (request: any, reply: any) => {
-    try {
-      await request.jwtVerify();
-    } catch {
-      return reply.code(401).send({ message: "Unauthorized" });
-    }
+  app.register(fjwt, {
+    secret: jwtSecret || "dev-secret-change-me",
   });
 
   app.get("/health", async () => ({

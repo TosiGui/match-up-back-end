@@ -1,5 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
+import { adminOnly, authOnly } from "../auth/guards";
 import {
   CityController,
   type CityControllerContract,
@@ -31,18 +32,18 @@ export async function registerCityRoutes(
 ) {
   const controller = deps?.controller ?? CityController.resolve();
 
-  app.post("/cities", async (request, reply) => {
+  app.post("/cities", { preHandler: adminOnly }, async (request, reply) => {
     const data = createCitySchema.parse(request.body) as CreateCityData;
     const city = await controller.createCity(data);
     return reply.code(201).send(city);
   });
 
-  app.get("/cities", async (_request, reply) => {
+  app.get("/cities", { preHandler: authOnly }, async (_request, reply) => {
     const cities = await controller.listCities();
     return reply.send(cities);
   });
 
-  app.get("/cities/:id", async (request, reply) => {
+  app.get("/cities/:id", { preHandler: authOnly }, async (request, reply) => {
     const { id } = idParamSchema.parse(request.params);
     const city = await controller.getCityById(id);
     if (!city) {
@@ -51,7 +52,7 @@ export async function registerCityRoutes(
     return reply.send(city);
   });
 
-  app.patch("/cities/:id", async (request, reply) => {
+  app.patch("/cities/:id", { preHandler: adminOnly }, async (request, reply) => {
     const { id } = idParamSchema.parse(request.params);
     const data = updateCitySchema.parse(request.body) as UpdateCityData;
 
@@ -62,7 +63,7 @@ export async function registerCityRoutes(
     return reply.send(city);
   });
 
-  app.delete("/cities/:id", async (request, reply) => {
+  app.delete("/cities/:id", { preHandler: adminOnly }, async (request, reply) => {
     const { id } = idParamSchema.parse(request.params);
     const deleted = await controller.deleteCity(id);
     if (!deleted) {

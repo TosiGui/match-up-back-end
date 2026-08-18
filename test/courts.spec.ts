@@ -1,7 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import type { FastifyInstance } from "fastify";
-import Fastify from "fastify";
-import { ZodError } from "zod";
+import { adminHeaders, buildTestApp, userHeaders } from "./helpers/auth";
 import { registerCourtRoutes } from "../src/routes/courts";
 import type { CourtControllerContract } from "../src/controllers/court-controller";
 import type { Court } from "../generated/prisma/client";
@@ -30,17 +29,6 @@ describe("Court Routes", () => {
   };
 
   beforeEach(async () => {
-    app = Fastify();
-    app.setErrorHandler((error, _request, reply) => {
-      if (error instanceof ZodError) {
-        return reply.code(400).send({
-          message: "Validation error",
-          issues: error.issues,
-        });
-      }
-      return reply.code(500).send({ message: "Internal server error" });
-    });
-
     mockController = {
       createCourt: vi.fn(),
       listCourts: vi.fn(),
@@ -49,7 +37,9 @@ describe("Court Routes", () => {
       deleteCourt: vi.fn(),
     };
 
-    await registerCourtRoutes(app, { controller: mockController });
+    app = await buildTestApp((instance) =>
+      registerCourtRoutes(instance, { controller: mockController }),
+    );
   });
 
   describe("POST /courts", () => {
@@ -58,6 +48,7 @@ describe("Court Routes", () => {
 
       const response = await app.inject({
         method: "POST",
+        headers: adminHeaders(app),
         url: "/courts",
         payload: {
           name: "Court 1",
@@ -78,6 +69,7 @@ describe("Court Routes", () => {
 
       const response = await app.inject({
         method: "POST",
+        headers: adminHeaders(app),
         url: "/courts",
         payload: {
           name: "Court 1",
@@ -96,6 +88,7 @@ describe("Court Routes", () => {
 
       const response = await app.inject({
         method: "GET",
+        headers: adminHeaders(app),
         url: "/courts",
       });
 
@@ -111,6 +104,7 @@ describe("Court Routes", () => {
 
       const response = await app.inject({
         method: "GET",
+        headers: adminHeaders(app),
         url: `/courts?clubId=${CLUB_ID}`,
       });
 
@@ -125,6 +119,7 @@ describe("Court Routes", () => {
 
       const response = await app.inject({
         method: "GET",
+        headers: adminHeaders(app),
         url: `/courts/${COURT_ID}`,
       });
 
@@ -138,6 +133,7 @@ describe("Court Routes", () => {
 
       const response = await app.inject({
         method: "GET",
+        headers: adminHeaders(app),
         url: `/courts/${COURT_ID}`,
       });
 
@@ -152,6 +148,7 @@ describe("Court Routes", () => {
 
       const response = await app.inject({
         method: "PATCH",
+        headers: adminHeaders(app),
         url: `/courts/${COURT_ID}`,
         payload: {
           name: "Court 2",
@@ -168,6 +165,7 @@ describe("Court Routes", () => {
 
       const response = await app.inject({
         method: "PATCH",
+        headers: adminHeaders(app),
         url: `/courts/${COURT_ID}`,
         payload: {
           name: "Court 2",
@@ -184,6 +182,7 @@ describe("Court Routes", () => {
 
       const response = await app.inject({
         method: "DELETE",
+        headers: adminHeaders(app),
         url: `/courts/${COURT_ID}`,
       });
 
@@ -195,10 +194,34 @@ describe("Court Routes", () => {
 
       const response = await app.inject({
         method: "DELETE",
+        headers: adminHeaders(app),
         url: `/courts/${COURT_ID}`,
       });
 
       expect(response.statusCode).toBe(404);
+    });
+  });
+
+  describe("autenticação e autorização", () => {
+    it("exige token nas leituras", async () => {
+      const response = await app.inject({ method: "GET", url: "/courts" });
+      expect(response.statusCode).toBe(401);
+    });
+
+    it("barra escrita de usuário comum", async () => {
+      for (const [method, url, body] of [
+        ["POST", "/courts", { name: "Quadra 9", clubId: "11111111-1111-4111-8111-111111111111" }],
+        ["PATCH", `/courts/${COURT_ID}`, { name: "Renomeada" }],
+        ["DELETE", `/courts/${COURT_ID}`, undefined],
+      ] as const) {
+        const response = await app.inject({
+          method,
+          headers: userHeaders(app),
+          url,
+          ...(body ? { payload: body } : {}),
+        });
+        expect(response.statusCode, `${method} ${url}`).toBe(403);
+      }
     });
   });
 });

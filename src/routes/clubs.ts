@@ -1,5 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
+import { adminOnly, authOnly } from "../auth/guards";
 import {
   ClubController,
   type ClubControllerContract,
@@ -40,7 +41,7 @@ export async function registerClubRoutes(
 ) {
   const controller = deps?.controller ?? ClubController.resolve();
 
-  app.post("/clubs", async (request, reply) => {
+  app.post("/clubs", { preHandler: adminOnly }, async (request, reply) => {
     const data = createClubSchema.parse(request.body) as CreateClubData;
 
     try {
@@ -55,13 +56,13 @@ export async function registerClubRoutes(
     }
   });
 
-  app.get("/clubs", async (request, reply) => {
+  app.get("/clubs", { preHandler: authOnly }, async (request, reply) => {
     const query = clubQuerySchema.parse(request.query);
     const clubs = await controller.listClubs(query.cityId);
     return reply.send(clubs);
   });
 
-  app.get("/clubs/:id", async (request, reply) => {
+  app.get("/clubs/:id", { preHandler: authOnly }, async (request, reply) => {
     const { id } = idParamSchema.parse(request.params);
     const club = await controller.getClubById(id);
     if (!club) {
@@ -70,7 +71,7 @@ export async function registerClubRoutes(
     return reply.send(club);
   });
 
-  app.patch("/clubs/:id", async (request, reply) => {
+  app.patch("/clubs/:id", { preHandler: adminOnly }, async (request, reply) => {
     const { id } = idParamSchema.parse(request.params);
     const data = updateClubSchema.parse(request.body) as UpdateClubData;
 
@@ -89,7 +90,7 @@ export async function registerClubRoutes(
     }
   });
 
-  app.delete("/clubs/:id", async (request, reply) => {
+  app.delete("/clubs/:id", { preHandler: adminOnly }, async (request, reply) => {
     const { id } = idParamSchema.parse(request.params);
     const deleted = await controller.deleteClub(id);
     if (!deleted) {

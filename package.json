@@ -4,9 +4,18 @@
   "description": "",
   "main": "index.js",
   "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "dev": "tsx index.ts",
-    "test": "vitest"
+    "build": "prisma generate",
+    "start": "tsx index.ts",
+    "migrate:deploy": "prisma migrate deploy",
+    "seed": "tsx scripts/seed.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
   },
   "keywords": [],
   "author": "",
@@ -14,9 +23,6 @@
   "devDependencies": {
     "@types/node": "^25.2.3",
     "@types/pg": "^8.16.0",
-    "pnpm": "^10.29.3",
-    "prisma": "^7.4.0",
-    "tsx": "^4.21.0",
     "typescript": "^5.9.3",
     "vitest": "^4.0.18"
   },
@@ -29,8 +35,9 @@
     "dotenv": "^17.3.1",
     "fastify": "^5.7.4",
     "pg": "^8.18.0",
+    "prisma": "^7.4.0",
     "redis": "^5.11.0",
-    "ts-node": "^10.9.2",
+    "tsx": "^4.21.0",
     "zod": "^4.3.6"
   }
 }

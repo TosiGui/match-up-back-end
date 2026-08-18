@@ -1,7 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import type { FastifyInstance } from "fastify";
-import Fastify from "fastify";
-import { ZodError } from "zod";
+import { adminHeaders, buildTestApp, userHeaders } from "./helpers/auth";
 import { registerClubRoutes } from "../src/routes/clubs";
 import type { ClubControllerContract } from "../src/controllers/club-controller";
 import type { Club } from "../generated/prisma/client";
@@ -37,17 +36,6 @@ describe("Club Routes", () => {
   };
 
   beforeEach(async () => {
-    app = Fastify();
-    app.setErrorHandler((error, _request, reply) => {
-      if (error instanceof ZodError) {
-        return reply.code(400).send({
-          message: "Validation error",
-          issues: error.issues,
-        });
-      }
-      return reply.code(500).send({ message: "Internal server error" });
-    });
-
     mockController = {
       createClub: vi.fn(),
       listClubs: vi.fn(),
@@ -56,7 +44,9 @@ describe("Club Routes", () => {
       deleteClub: vi.fn(),
     };
 
-    await registerClubRoutes(app, { controller: mockController });
+    app = await buildTestApp((instance) =>
+      registerClubRoutes(instance, { controller: mockController }),
+    );
   });
 
   describe("POST /clubs", () => {
@@ -65,6 +55,7 @@ describe("Club Routes", () => {
 
       const response = await app.inject({
         method: "POST",
+        headers: adminHeaders(app),
         url: "/clubs",
         payload: {
           name: "Arena Sports",
@@ -86,6 +77,7 @@ describe("Club Routes", () => {
 
       const response = await app.inject({
         method: "POST",
+        headers: adminHeaders(app),
         url: "/clubs",
         payload: {
           name: "Arena Sports",
@@ -105,6 +97,7 @@ describe("Club Routes", () => {
 
       const response = await app.inject({
         method: "GET",
+        headers: adminHeaders(app),
         url: "/clubs",
       });
 
@@ -120,6 +113,7 @@ describe("Club Routes", () => {
 
       const response = await app.inject({
         method: "GET",
+        headers: adminHeaders(app),
         url: `/clubs?cityId=${CITY_ID}`,
       });
 
@@ -134,6 +128,7 @@ describe("Club Routes", () => {
 
       const response = await app.inject({
         method: "GET",
+        headers: adminHeaders(app),
         url: `/clubs/${CLUB_ID}`,
       });
 
@@ -147,6 +142,7 @@ describe("Club Routes", () => {
 
       const response = await app.inject({
         method: "GET",
+        headers: adminHeaders(app),
         url: `/clubs/${CLUB_ID}`,
       });
 
@@ -161,6 +157,7 @@ describe("Club Routes", () => {
 
       const response = await app.inject({
         method: "PATCH",
+        headers: adminHeaders(app),
         url: `/clubs/${CLUB_ID}`,
         payload: {
           name: "New Arena",
@@ -177,6 +174,7 @@ describe("Club Routes", () => {
 
       const response = await app.inject({
         method: "PATCH",
+        headers: adminHeaders(app),
         url: `/clubs/${CLUB_ID}`,
         payload: {
           name: "New Arena",
@@ -193,6 +191,7 @@ describe("Club Routes", () => {
 
       const response = await app.inject({
         method: "DELETE",
+        headers: adminHeaders(app),
         url: `/clubs/${CLUB_ID}`,
       });
 
@@ -204,10 +203,40 @@ describe("Club Routes", () => {
 
       const response = await app.inject({
         method: "DELETE",
+        headers: adminHeaders(app),
         url: `/clubs/${CLUB_ID}`,
       });
 
       expect(response.statusCode).toBe(404);
+    });
+  });
+
+  describe("autenticação e autorização", () => {
+    const payload = {
+      name: "Clube Novo",
+      cityId: "11111111-1111-4111-8111-111111111111",
+      ownerId: "11111111-1111-4111-8111-111111111111",
+    };
+
+    it("exige token nas leituras", async () => {
+      const response = await app.inject({ method: "GET", url: "/clubs" });
+      expect(response.statusCode).toBe(401);
+    });
+
+    it("barra escrita de usuário comum", async () => {
+      for (const [method, url, body] of [
+        ["POST", "/clubs", payload],
+        ["PATCH", `/clubs/${CLUB_ID}`, { name: "Renomeado" }],
+        ["DELETE", `/clubs/${CLUB_ID}`, undefined],
+      ] as const) {
+        const response = await app.inject({
+          method,
+          headers: userHeaders(app),
+          url,
+          ...(body ? { payload: body } : {}),
+        });
+        expect(response.statusCode, `${method} ${url}`).toBe(403);
+      }
     });
   });
 });

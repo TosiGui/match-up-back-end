@@ -6,16 +6,12 @@ import {
 } from "../controllers/match-participant-controller";
 import type { JoinMatchData, UpdateParticipantStatusData } from "../services/match-participant-service";
 import { ParticipantStatus } from "../../generated/prisma/client";
+import { authOnly, authUser, forbidden, isAdmin } from "../auth/guards";
 
 const participantStatusSchema = z.enum(
   ["CONFIRMED", "WAITING", "LEFT", "NO_SHOW"],
   { message: "Status must be CONFIRMED, WAITING, LEFT, or NO_SHOW" },
 );
-
-const joinMatchSchema = z.object({
-  userId: z.string().uuid("Invalid user id"),
-  status: participantStatusSchema.optional().default("WAITING"),
-});
 
 const updateStatusSchema = z.object({
   status: participantStatusSchema,
@@ -43,14 +39,16 @@ export async function registerMatchParticipantRoutes(
 ) {
   const controller = deps?.controller ?? MatchParticipantController.resolve();
 
-  app.post("/matches/:matchId/participants", async (request, reply) => {
+  // Entrar numa partida é sempre uma ação sobre si mesmo: o `userId` vem do token e o
+  // status entra como WAITING. Quem confirma é o organizador, via PATCH de status —
+  // senão qualquer um se auto-confirmaria e lotaria a partida sem aprovação.
+  app.post("/matches/:matchId/participants", { preHandler: authOnly }, async (request, reply) => {
     const { matchId } = matchIdParamSchema.parse(request.params);
-    const data = joinMatchSchema.parse(request.body);
 
     const joinData: JoinMatchData = {
       matchId,
-      userId: data.userId,
-      status: data.status as ParticipantStatus,
+      userId: authUser(request).id,
+      status: ParticipantStatus.WAITING,
     };
 
     try {
@@ -75,15 +73,34 @@ export async function registerMatchParticipantRoutes(
     }
   });
 
-  app.get("/matches/:matchId/participants", async (request, reply) => {
+  app.get("/matches/:matchId/participants", { preHandler: authOnly }, async (request, reply) => {
     const { matchId } = matchIdParamSchema.parse(request.params);
     const participants = await controller.listParticipantsByMatch(matchId);
     return reply.send(participants);
   });
 
-  app.patch("/participants/:id/status", async (request, reply) => {
+  app.patch("/participants/:id/status", { preHandler: authOnly }, async (request, reply) => {
     const { id } = participantIdParamSchema.parse(request.params);
     const data = updateStatusSchema.parse(request.body);
+
+    const participant = await controller.getParticipantById(id);
+    if (!participant) {
+      return reply.code(404).send({ message: "Participant not found" });
+    }
+
+    // Organizador (e admin) aprova/recusa qualquer participante; o próprio participante
+    // só consegue registrar a própria saída.
+    const actor = authUser(request);
+    const isOrganizer = participant.match.organizerId === actor.id || isAdmin(request);
+    const isLeavingSelf =
+      participant.userId === actor.id && data.status === "LEFT";
+
+    if (!isOrganizer && !isLeavingSelf) {
+      return forbidden(
+        reply,
+        "Only the organizer can change a participant's status",
+      );
+    }
 
     const updateData: UpdateParticipantStatusData = {
       status: data.status as ParticipantStatus,
@@ -107,10 +124,25 @@ export async function registerMatchParticipantRoutes(
     reason: z.string().optional(),
   });
 
-  app.delete("/matches/:matchId/participants/:userId", async (request, reply) => {
+  // Sair da partida (você mesmo) ou remover alguém (organizador/admin).
+  app.delete("/matches/:matchId/participants/:userId", { preHandler: authOnly }, async (request, reply) => {
     const { matchId } = matchIdParamSchema.parse(request.params);
     const { userId } = userIdParamSchema.parse(request.params);
     const { reason } = leaveQuerySchema.parse(request.query);
+
+    const actor = authUser(request);
+    if (userId !== actor.id && !isAdmin(request)) {
+      const organizerId = await controller.getMatchOrganizerId(matchId);
+      if (organizerId === null) {
+        return reply.code(404).send({ message: "Match not found" });
+      }
+      if (organizerId !== actor.id) {
+        return forbidden(
+          reply,
+          "Only the organizer can remove another participant",
+        );
+      }
+    }
 
     const removed = await controller.leaveMatch(matchId, userId);
     if (!removed) {

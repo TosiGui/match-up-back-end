@@ -5,12 +5,19 @@ import {
   type PaymentControllerContract,
 } from "../controllers/payment-controller";
 import type { CreatePaymentData, UpdatePaymentData } from "../services/payment-service";
+import {
+  adminOnly,
+  authOnly,
+  authUser,
+  forbidden,
+  isAdmin,
+} from "../auth/guards";
 
+// Nem `userId` nem `status` entram no body: o pagador é o dono do token e todo pagamento
+// nasce PENDING. Confirmar um pagamento é ação administrativa (PATCH), nunca do cliente.
 const createPaymentSchema = z.object({
   matchId: z.string().uuid("Invalid match id"),
-  userId: z.string().uuid("Invalid user id"),
   amount: z.number().positive("Amount must be positive"),
-  status: z.string().optional(),
   provider: z.string().optional(),
 });
 
@@ -44,8 +51,14 @@ export async function registerPaymentRoutes(
 ) {
   const controller = deps?.controller ?? PaymentController.resolve();
 
-  app.post("/payments", async (request, reply) => {
-    const data = createPaymentSchema.parse(request.body) as CreatePaymentData;
+  app.post("/payments", { preHandler: authOnly }, async (request, reply) => {
+    const body = createPaymentSchema.parse(request.body);
+    const data: CreatePaymentData = {
+      matchId: body.matchId,
+      amount: body.amount,
+      userId: authUser(request).id,
+      ...(body.provider !== undefined ? { provider: body.provider } : {}),
+    };
 
     try {
       const payment = await controller.createPayment(data);
@@ -59,22 +72,27 @@ export async function registerPaymentRoutes(
     }
   });
 
-  app.get("/payments", async (request, reply) => {
+  app.get("/payments", { preHandler: authOnly }, async (request, reply) => {
     const query = paymentQuerySchema.parse(request.query);
-    const payments = await controller.listPayments(query.matchId, query.userId, query.status);
+    // Quem não é admin só enxerga os próprios pagamentos, mesmo pedindo outro userId.
+    const userId = isAdmin(request) ? query.userId : authUser(request).id;
+    const payments = await controller.listPayments(query.matchId, userId, query.status);
     return reply.send(payments);
   });
 
-  app.get("/payments/:id", async (request, reply) => {
+  app.get("/payments/:id", { preHandler: authOnly }, async (request, reply) => {
     const { id } = idParamSchema.parse(request.params);
     const payment = await controller.getPaymentById(id);
     if (!payment) {
       return reply.code(404).send({ message: "Payment not found" });
     }
+    if (payment.userId !== authUser(request).id && !isAdmin(request)) {
+      return forbidden(reply, "You can only view your own payments");
+    }
     return reply.send(payment);
   });
 
-  app.patch("/payments/:id", async (request, reply) => {
+  app.patch("/payments/:id", { preHandler: adminOnly }, async (request, reply) => {
     const { id } = idParamSchema.parse(request.params);
     const data = updatePaymentSchema.parse(request.body) as UpdatePaymentData;
 
@@ -85,7 +103,7 @@ export async function registerPaymentRoutes(
     return reply.send(payment);
   });
 
-  app.delete("/payments/:id", async (request, reply) => {
+  app.delete("/payments/:id", { preHandler: adminOnly }, async (request, reply) => {
     const { id } = idParamSchema.parse(request.params);
     const deleted = await controller.deletePayment(id);
     if (!deleted) {

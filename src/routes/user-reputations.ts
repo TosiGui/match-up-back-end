@@ -1,5 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
+import { adminOnly, authOnly } from "../auth/guards";
 import {
   UserReputationController,
   type UserReputationControllerContract,
@@ -39,7 +40,7 @@ export async function registerUserReputationRoutes(
 ) {
   const controller = deps?.controller ?? UserReputationController.resolve();
 
-  app.post("/user-reputations", async (request, reply) => {
+  app.post("/user-reputations", { preHandler: adminOnly }, async (request, reply) => {
     const data = createUserReputationSchema.parse(request.body) as CreateUserReputationData;
 
     try {
@@ -55,12 +56,12 @@ export async function registerUserReputationRoutes(
     }
   });
 
-  app.get("/user-reputations", async (_request, reply) => {
+  app.get("/user-reputations", { preHandler: authOnly }, async (_request, reply) => {
     const reputations = await controller.listUserReputations();
     return reply.send(reputations);
   });
 
-  app.get("/user-reputations/:id", async (request, reply) => {
+  app.get("/user-reputations/:id", { preHandler: authOnly }, async (request, reply) => {
     const { id } = idParamSchema.parse(request.params);
     const reputation = await controller.getUserReputationById(id);
     if (!reputation) {
@@ -69,7 +70,7 @@ export async function registerUserReputationRoutes(
     return reply.send(reputation);
   });
 
-  app.get("/user-reputations/user/:userId", async (request, reply) => {
+  app.get("/user-reputations/user/:userId", { preHandler: authOnly }, async (request, reply) => {
     const { userId } = userIdParamSchema.parse(request.params);
     const reputation = await controller.getUserReputationByUserId(userId);
     if (!reputation) {
@@ -78,7 +79,7 @@ export async function registerUserReputationRoutes(
     return reply.send(reputation);
   });
 
-  app.patch("/user-reputations/:id", async (request, reply) => {
+  app.patch("/user-reputations/:id", { preHandler: adminOnly }, async (request, reply) => {
     const { id } = idParamSchema.parse(request.params);
     const data = updateUserReputationSchema.parse(request.body) as UpdateUserReputationData;
 
@@ -89,7 +90,7 @@ export async function registerUserReputationRoutes(
     return reply.send(reputation);
   });
 
-  app.delete("/user-reputations/:id", async (request, reply) => {
+  app.delete("/user-reputations/:id", { preHandler: adminOnly }, async (request, reply) => {
     const { id } = idParamSchema.parse(request.params);
     const deleted = await controller.deleteUserReputation(id);
     if (!deleted) {
