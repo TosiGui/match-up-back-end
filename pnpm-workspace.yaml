@@ -1,7 +1,14 @@
-# Sem isto o pnpm 10+ bloqueia os postinstall destes pacotes e o `pnpm exec` passa a
-# falhar com ERR_PNPM_IGNORED_BUILDS — o Prisma não baixa os engines e o build quebra.
-# `allowBuilds` é a chave do pnpm 11; `onlyBuiltDependencies` é a do pnpm 10. Manter as
-# duas faz o repo instalar igual nas duas versões.
+# Este repo não é um monorepo. O arquivo existe por dois motivos:
+#
+# 1. `packages` — o pnpm 9/10 trata a simples presença deste arquivo como definição de
+#    workspace e aborta com "packages field missing or empty" se a chave faltar. O `.`
+#    corresponde ao único importer do pnpm-lock.yaml, então --frozen-lockfile continua válido.
+# 2. `allowBuilds` / `onlyBuiltDependencies` — sem isto o pnpm 10+ bloqueia os postinstall
+#    destes pacotes e qualquer `pnpm <script>` falha com ERR_PNPM_IGNORED_BUILDS.
+#    `allowBuilds` é a chave do pnpm 11; `onlyBuiltDependencies` é a do pnpm 10.
+packages:
+  - '.'
+
 allowBuilds:
   '@prisma/engines': true
   esbuild: true
