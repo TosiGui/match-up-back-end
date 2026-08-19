@@ -19,6 +19,8 @@ const createMatchSchema = z.object({
   courtId: z.string().uuid("Invalid court id").optional(),
   isPrivate: z.boolean().optional(),
   shareCode: z.string().optional(),
+  // Checkbox "vou jogar" no formulário de criação. Ausente = true (o dono entra).
+  organizerIsPlaying: z.boolean().optional(),
 });
 
 const updateMatchSchema = z
@@ -80,6 +82,7 @@ export async function registerMatchRoutes(
       courtId: data.courtId,
       isPrivate: data.isPrivate,
       shareCode: data.shareCode,
+      organizerIsPlaying: data.organizerIsPlaying,
     };
 
     try {

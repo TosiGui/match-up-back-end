@@ -13,6 +13,7 @@
     "start": "tsx index.ts",
     "migrate:deploy": "prisma migrate deploy",
     "seed": "tsx scripts/seed.ts",
+    "backfill:organizer-participants": "tsx scripts/backfill-organizer-participants.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest"

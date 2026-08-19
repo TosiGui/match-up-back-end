@@ -181,7 +181,42 @@ describe("Match routes", () => {
       courtId: undefined,
       isPrivate: undefined,
       shareCode: undefined,
+      organizerIsPlaying: undefined,
     });
+  });
+
+  it("repassa organizerIsPlaying quando o dono marca que vai jogar", async () => {
+    const controller = createControllerMock();
+    const app = await buildApp(controller);
+
+    const response = await app.inject({
+      method: "POST",
+      headers: userHeaders(app),
+      url: "/matches",
+      payload: { ...validCreatePayload, organizerIsPlaying: true },
+    });
+
+    expect(response.statusCode).toBe(201);
+    expect(controller.createMatch).toHaveBeenCalledWith(
+      expect.objectContaining({ organizerIsPlaying: true }),
+    );
+  });
+
+  it("repassa organizerIsPlaying=false quando o dono só organiza", async () => {
+    const controller = createControllerMock();
+    const app = await buildApp(controller);
+
+    const response = await app.inject({
+      method: "POST",
+      headers: userHeaders(app),
+      url: "/matches",
+      payload: { ...validCreatePayload, organizerIsPlaying: false },
+    });
+
+    expect(response.statusCode).toBe(201);
+    expect(controller.createMatch).toHaveBeenCalledWith(
+      expect.objectContaining({ organizerIsPlaying: false }),
+    );
   });
 
   it("returns 404 when city not found", async () => {

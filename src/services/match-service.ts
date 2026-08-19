@@ -1,4 +1,9 @@
-import { type Prisma, type Sport, MatchStatus } from "../../generated/prisma/client";
+import {
+  type Prisma,
+  type Sport,
+  MatchStatus,
+  ParticipantStatus,
+} from "../../generated/prisma/client";
 import { container, TOKENS } from "../../lib/container";
 import type { DatabaseClient } from "../../lib/prisma";
 
@@ -12,6 +17,8 @@ export type CreateMatchData = {
   courtId?: string | undefined;
   isPrivate?: boolean | undefined;
   shareCode?: string | undefined;
+  /** Quando `true` (padrão), o organizador já entra na partida como participante CONFIRMED. */
+  organizerIsPlaying?: boolean | undefined;
 };
 
 export type UpdateMatchData = {
@@ -65,6 +72,8 @@ export class MatchService {
       }
     }
 
+    const organizerIsPlaying = data.organizerIsPlaying ?? true;
+
     const payload: Prisma.MatchCreateInput = {
       sport: data.sport,
       dateTime: data.dateTime,
@@ -83,6 +92,20 @@ export class MatchService {
         ? {
             court: {
               connect: { id: data.courtId },
+            },
+          }
+        : {}),
+      // Criado junto com a partida (nested write = mesma transação), então nunca
+      // sobra partida sem o dono na lista quando ele marcou que vai jogar.
+      ...(organizerIsPlaying
+        ? {
+            participants: {
+              create: {
+                status: ParticipantStatus.CONFIRMED,
+                user: {
+                  connect: { id: data.organizerId },
+                },
+              },
             },
           }
         : {}),
