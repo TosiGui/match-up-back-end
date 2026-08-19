@@ -1,10 +1,10 @@
 # MatchUp — Handoff técnico (back-end + front-end)
 
 > Documento de contexto para outra sessão de Claude Code.
-> Estado verificado em **2026-08-17**, branch `main` dos dois repositórios.
+> Estado verificado em **2026-08-18**, branch `main` dos dois repositórios.
 >
-> - Back-end: `/home/ixcsoft/projects/match-up-back-end` — HEAD `666d011` ("funcionando essa desgraca")
-> - Front-end: `/home/ixcsoft/projects/match-up-front-end` — HEAD `b6447a7` ("fnucionando essa desgraça")
+> - Back-end: `/home/ixcsoft/projects/match-up-back-end` — HEAD `b7807ec`
+> - Front-end: `/home/ixcsoft/projects/match-up-front-end` — HEAD `d83de81` (+ tela de admin, ainda não commitada)
 >
 > Os dois repos são **separados** (decisão consciente — sem monorepo). Ver `UNIFICATION_PLAN.md`
 > no back-end para o histórico das decisões de arquitetura.
@@ -35,7 +35,7 @@ Existe um atalho de **dev-login por e-mail**, desligado automaticamente em produ
 | Cache | Redis (client `redis` v5) |
 | Validação | Zod **v4** |
 | Testes | Vitest |
-| Gerenciador | pnpm (mas **nenhum lockfile está commitado** — ver §6) |
+| Gerenciador | **pnpm** — `pnpm-lock.yaml` e `pnpm-workspace.yaml` versionados (ver §5.3) |
 
 ### Layout
 
@@ -102,7 +102,7 @@ promover/rebaixar alguém só vale a partir do próximo login.
 
 | Recurso | Leitura | Escrita |
 |---|---|---|
-| `matches` | autenticado | criar: qualquer autenticado (**`organizerId` vem do JWT**); editar/apagar: organizador ou admin |
+| `matches` | autenticado | criar: qualquer autenticado (**`organizerId` vem do JWT**; `organizerIsPlaying` opcional, default `true`, já cria o dono como participante `CONFIRMED`); editar/apagar: organizador ou admin |
 | `match-participants` | autenticado | entrar: em nome próprio, sempre como `WAITING`; mudar status: organizador ou admin (o próprio participante só consegue `LEFT`); remover: você mesmo, o organizador ou admin |
 | `users` | autenticado | criar: admin; editar/apagar: você mesmo ou admin |
 | `cities`, `clubs`, `courts` | autenticado | admin |
@@ -169,7 +169,8 @@ src/
     MatchContext.tsx        # lista de partidas + ações (join/leave/handleRequest/update) via API
     ThemeContext.tsx        # dark mode
   pages/                    # LoginPage, HomePage, CreateMatchPage, MyMatchesPage,
-                            #   MatchDetailPage, ManageRequestsPage, ProfilePage, NotFound, Index
+                            #   MatchDetailPage, ManageRequestsPage, ProfilePage, AdminPage,
+                            #   NotFound, Index
   components/               # AppLayout, MatchCard, NavLink + components/ui (shadcn)
   data/mock.ts              # mocks legados (a maior parte do app já usa a API)
   types/index.ts            # tipos espelhados do back (back/Prisma é a fonte da verdade)
@@ -179,6 +180,33 @@ src/
 `/` → LoginPage (ou redirect para `/home` se autenticado).
 Protegidas por `ProtectedRoute` (checa `isAuthenticated`): `/home`, `/create`, `/my-matches`,
 `/profile` (dentro de `AppLayout`), `/match/:id`, `/match/:id/requests`.
+`/admin` tem guard próprio (`AdminRoute`, checa `isAdmin`) — ver §3.1.
+
+### 3.1 Tela de administração (`/admin`)
+
+CRUD de **cidades, clubes e quadras** — o catálogo que alimenta os selects de criar partida.
+Antes dela esses dados só existiam via SQL ou curl.
+
+- `AdminPage.tsx` — três abas (shadcn `Tabs`), cada uma com formulário (criar/editar no mesmo
+  form, alternado por estado) e lista com editar/excluir. Exclusão passa por `AlertDialog`.
+- `AdminRoute` em `App.tsx` e o item “Admin” na `AppLayout` aparecem só quando `isAdmin`.
+- As escritas vivem em `services/location-service.ts`, junto das leituras que já existiam.
+- `fetchClubs()` / `fetchCourts()` agora aceitam o filtro como **opcional** — sem argumento
+  listam tudo, que é o que a tela de admin precisa.
+
+**O guard do front é só cosmético**: quem manda é o `adminOnly` do back. A tela existe para não
+oferecer um botão que responderia 403.
+
+**`role` e cache de sessão**: o `AuthContext` mostra o usuário do `localStorage` na hora e depois
+revalida com `GET /auth/me`, expondo `refreshing` durante a chamada. O `AdminRoute` espera esse
+flag antes de decidir — sem isso, abrir `/admin` direto redirecionaria um admin legítimo para
+`/home`, porque o cache antigo ainda não tem o papel.
+
+**Pagamentos continuam sem interface**, de propósito: não existe fluxo de cobrança no produto,
+e confirmar pagamento na mão sem ter como cobrar não resolve nada. A API está pronta (§2).
+
+Testes em `src/test/AdminPage.test.tsx` (render, criar, confirmar exclusão, editar), com os
+serviços e o `AuthContext` mockados.
 
 ### Envs
 ```
@@ -249,6 +277,10 @@ pnpm build      # → dist/
     ver o quê* dentro de partidas privadas continua pendente.
 12. **`VITE_*` é build-time.** Trocar `VITE_API_URL` ou `VITE_GOOGLE_CLIENT_ID` exige rebuild +
     redeploy do front; não adianta mudar a variável e reiniciar.
+13. **Excluir do catálogo pode dar 500.** Cidade com clubes, clube com quadras ou quadra usada em
+    partida esbarram na chave estrangeira do Postgres, e o erro sobe como 500 genérico. A tela de
+    admin mostra uma mensagem provável, mas o back não distingue esse caso — se for incomodar,
+    trate a violação de FK no service e devolva 409.
 
 ---
 
